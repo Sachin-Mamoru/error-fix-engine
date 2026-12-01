@@ -1,260 +1,221 @@
 # Next.js Module not found: Can't resolve 'X'
-> Encountering "Module not found: Can't resolve 'X'" in Next.js indicates a problem with locating an imported dependency during build or runtime; this guide explains how to diagnose and fix it.
+> Encountering "Module not found: Can't resolve 'X'" means Next.js cannot locate an imported module during build or runtime; this guide explains how to identify and fix it efficiently.
 
 ## What This Error Means
 
-When you encounter the "Module not found: Can't resolve 'X'" error in a Next.js application, it signifies that the underlying JavaScript bundler (Webpack or Turbopack) is unable to locate a file or package that your code is attempting to import. The 'X' in the error message is a placeholder for the actual module name or path that the bundler failed to resolve.
-
-This error typically manifests in two primary contexts:
-1.  **During Build (`next build`):** The most common scenario. The bundler scans your project, creates the optimized production bundles, and fails because it cannot find a necessary dependency. This prevents your application from being built and deployed.
-2.  **During Development (`next dev`):** While less frequent for fundamental path issues (as the dev server often offers more dynamic resolution), it can still occur, particularly if the file system watcher misses changes or there are deep-seated configuration problems. If your development server can't find a module, it usually means your application won't compile and render correctly in the browser.
-
-Essentially, your code has an `import` or `require` statement for 'X', but when the bundler looks for 'X' in all the places it's configured to search (like `node_modules`, specified paths, or relative paths), it comes up empty-handed. This issue must be resolved for your Next.js application to function.
+When you see the error "Next.js Module not found: Can't resolve 'X'", it indicates that the Next.js build process, powered by Webpack or SWC, was unable to locate a file or package that you're attempting to import. The `'X'` in the error message represents the specific path or module name that couldn't be resolved. This issue typically prevents your application from compiling or running, affecting both development (`npm run dev`) and production builds (`npm run build`). Fundamentally, it's a file system or module resolution problem: the bundler is looking for something at a certain location, but it isn't there, or the path specified is incorrect.
 
 ## Why It Happens
 
-At its core, the "Module not found" error stems from a mismatch between where your code expects a module to be and where the bundler actually looks for it. Next.js, leveraging tools like Webpack or Turbopack, follows a specific resolution strategy to find modules. This strategy involves checking relative paths, `node_modules` directories, and any custom aliases or path mappings defined in your project's configuration (e.g., `tsconfig.json` for TypeScript).
+This error arises when the module resolution mechanism within Next.js fails to map an `import` statement to an actual file on disk or an installed `node_modules` package. Several underlying factors can contribute to this:
 
-When this error appears, it tells me that one of these search avenues has failed. It's not usually a mysterious bug in Next.js itself, but rather a configuration oversight or a mistake in how a dependency is referenced or installed within your project.
-
-I've seen this error pop up in a variety of situations, from simple typos to complex monorepo configurations. The key is to systematically investigate the import path and the environment to pinpoint the exact reason why the module 'X' remains elusive.
+*   **Incorrect Path Specification:** The most common reason is simply a typo or an incorrect relative path in your import statement.
+*   **Missing Package:** The module you're trying to import might be a third-party package that hasn't been installed yet, or its installation is corrupted.
+*   **Configuration Mismatch:** Project-level configurations like `tsconfig.json` (for TypeScript) or `jsconfig.json` (for JavaScript) define how paths and aliases are resolved. If these are incorrect, module resolution will fail.
+*   **Case Sensitivity Issues:** While local development on macOS or Windows might be forgiving with file/folder casing, build environments (especially Linux-based CI/CD pipelines or Docker containers) are strictly case-sensitive. `components/Button.tsx` is different from `components/button.tsx`. I've seen this lead to frustrating "works on my machine, fails in CI" scenarios.
+*   **Caching Problems:** Stale build caches (`.next` folder) or `node_modules` caches can sometimes lead to incorrect resolution, especially after refactoring or dependency updates.
+*   **Monorepo Complexities:** In monorepo setups, package hoisting, workspace configurations, or incorrect `tsconfig.json` project references can complicate module resolution.
+*   **Transpilation Requirements:** Sometimes, a specific module might require custom transpilation rules (e.g., an ESM module in a CJS context, or a package using experimental syntax) that Next.js's default setup doesn't handle, leading to resolution failures.
 
 ## Common Causes
 
-Based on my experience as a Senior Platform Engineer, here are the most common culprits behind the "Module not found: Can't resolve 'X'" error in Next.js applications:
+Let's break down the most frequent scenarios that trigger this "Module not found" error:
 
-1.  **Missing `node_modules` Dependency:**
-    *   **The package isn't installed:** You `import` a package (e.g., `react-icons`) but forgot to run `npm install react-icons` or `yarn add react-icons`.
-    *   **Dependency removed:** The package was installed but later removed from `package.json` or accidentally uninstalled.
-    *   **Incorrect `package.json` entry:** The package is listed in `devDependencies` but is actually needed at runtime, especially in a production build where `devDependencies` might not be installed.
-    *   **Corrupted `node_modules`:** Sometimes, the `node_modules` directory can get into a bad state.
+1.  **Typo or Incorrect Relative Path:** This is the low-hanging fruit.
+    *   You might type `import { Button } from './componets/Button'` instead of `components`.
+    *   Or `import { Layout } from './Layout'` when `Layout.tsx` is actually in `../Layout`.
+    *   Forgetting the file extension (e.g., `import styles from './styles'` instead of `'./styles.module.css'`) can also be a cause, though Next.js often handles common extensions like `.js`, `.jsx`, `.ts`, `.tsx`, `.json` implicitly.
 
-2.  **Incorrect Import Path:**
-    *   **Typos:** The most basic but often overlooked cause. A simple misspelling in the module name or path (e.g., `components/buttoon` instead of `components/Button`).
-    *   **Case Sensitivity:** File systems on macOS and Linux are case-sensitive, while Windows is generally not. If you develop on Windows and deploy to a Linux-based CI/CD environment or server, `import MyComponent from './mycomponent';` will fail if the actual file is `MyComponent.tsx`.
-    *   **Relative Path Issues:** Incorrect `.` or `..` usage when navigating directories. For example, `import Component from '../../utils/helper';` when it should be `../utils/helper`.
-    *   **Missing File Extension:** While Next.js often resolves `.js`, `.jsx`, `.ts`, `.tsx`, sometimes an explicit extension is needed, especially for non-standard file types or specific configurations.
+2.  **Missing `node_modules` or Uninstalled Package:**
+    *   You cloned a repository and forgot to run `npm install` (or `yarn install`, `pnpm install`).
+    *   A new dependency was added, but your `node_modules` isn't up-to-date.
+    *   The `node_modules` directory became corrupted, or packages weren't installed correctly.
 
-3.  **Missing File or Module:**
-    *   The file you're trying to import simply doesn't exist at the specified path. This could be due to deletion, misplacement, or incorrect creation.
+3.  **Case Sensitivity Mismatch:**
+    *   Your file is `MyComponent.tsx` but you import `myComponent.tsx`. On Windows or macOS (default settings), this often works. On Linux (most CI/CD, Vercel, Docker), it will fail. *This is a classic pitfall that often only surfaces in production environments.*
 
-4.  **TypeScript `tsconfig.json` Misconfiguration:**
-    *   **`baseUrl` and `paths`:** If you're using path aliases (e.g., `@/components/Button`), these rely on `tsconfig.json`'s `baseUrl` and `paths` configuration. If these are incorrect or not picked up by the bundler, the aliases won't resolve.
-    *   **`include` / `exclude`:** Files might be unintentionally excluded from the TypeScript compilation process, leading to resolution failures.
+4.  **Misconfigured Path Aliases (`tsconfig.json` / `jsconfig.json`):**
+    *   You're using path aliases like `@components/Button` but your `tsconfig.json` or `jsconfig.json` file doesn't have the `paths` property correctly configured, or the `baseUrl` is wrong.
+    *   The alias definition might exist, but the target path it maps to is incorrect.
 
-5.  **Next.js Custom Configuration (`next.config.js`) Issues:**
-    *   **Custom Webpack setup:** If you've customized Next.js's Webpack configuration (e.g., adding resolvers, aliases, or loaders), an error in this setup can prevent modules from being found. For instance, I've seen issues when `next-transpile-modules` isn't correctly configured for packages outside the project root.
-    *   **Unsupported file types:** If you're importing a non-standard file type (e.g., a specific SVG format or a custom data file) without a corresponding Webpack loader defined, the bundler won't know how to process it.
+5.  **External Package Export Issues:**
+    *   Sometimes, the module `'X'` itself might not be exporting what you're trying to import. For example, trying to `import { default as X }` when the package only has named exports, or vice-versa. While less common for the exact "Can't resolve 'X'" error, it can manifest similarly if the bundler can't find the *entry point* of the module.
 
-6.  **Monorepo Complexities:**
-    *   In monorepos using tools like Yarn Workspaces or pnpm, packages might not be hoisted correctly, or the linking between workspaces might be broken. This can lead to internal package dependencies not being resolved.
-
-7.  **Build Cache Corruption:**
-    *   While less common, sometimes the `.next` build cache or npm/Yarn/pnpm caches can become corrupted, leading to stale resolution information.
+6.  **Next.js Cache Invalidation:**
+    *   After significant refactoring, dependency updates, or `tsconfig.json` changes, the `.next` build cache might hold onto stale information, leading to resolution errors even after the underlying fix.
 
 ## Step-by-Step Fix
 
-When faced with "Module not found: Can't resolve 'X'", a systematic approach is crucial. Here’s the troubleshooting guide I typically follow:
+Here's a systematic approach to troubleshoot and resolve "Module not found: Can't resolve 'X'":
 
-1.  **Identify 'X' Precisely:**
-    *   The first and most important step is to carefully read the error message and identify the exact module path or name that Next.js cannot resolve. This is your 'X'. It could be `react-query`, `./components/MyButton`, or `@/lib/api`. Knowing 'X' is half the battle.
+1.  **Examine the Error Message Closely:**
+    *   Look at the full error output. What exactly is `'X'`? Is it `components/Button` (a local path), `lodash` (a node module), or `@utils/helpers` (an alias)? The type of `'X'` will guide your initial investigation.
+    *   Does the error provide a line number or file where the import is happening? Navigate directly to that file.
 
-2.  **Check for Missing `node_modules` Dependency:**
-    *   **Is 'X' a third-party package?** If 'X' looks like a package name (e.g., `axios`, `lodash`, `date-fns`), it's likely a missing dependency.
-    *   **Verify installation:**
+2.  **Verify the Import Path/Module Name:**
+    *   **Local Paths:** If `'X'` is a relative path (e.g., `./components/Button` or `../types/User`), navigate to the importing file and manually trace the path. Does `components/Button` actually exist relative to the importing file? Is the file name correct, including its extension (e.g., `Button.tsx`, `index.ts`)?
+    *   **Node Modules:** If `'X'` is a package name (e.g., `axios`, `react-query`), check your `package.json` to ensure it's listed under `dependencies` or `devDependencies`.
+    *   **Typo Check:** Seriously, double-check every character. One missing letter or an extra space can cause this.
+
+3.  **Reinstall Dependencies and Clear `node_modules`:**
+    *   If `'X'` is a `node_modules` package, or you suspect general dependency corruption, a clean reinstall is often effective.
+    *   First, try simply running your package manager's install command:
         ```bash
-        # Using npm
-        npm ls <your-package-name>
-        # Using yarn
-        yarn why <your-package-name>
-        # Using pnpm
-        pnpm why <your-package-name>
+        npm install
+        # or
+        yarn install
+        # or
+        pnpm install
         ```
-        If the package is not found or shows an incorrect version, install it:
+    *   If that doesn't work, perform a more thorough cleanup:
         ```bash
-        # For a regular dependency
-        npm install <your-package-name>
-        # or
-        yarn add <your-package-name>
-        # or
-        pnpm add <your-package-name>
-
-        # For a dev dependency (if needed)
-        npm install --save-dev <your-package-name>
-        # or
-        yarn add --dev <your-package-name>
-        # or
-        pnpm add --save-dev <your-package-name>
+        rm -rf node_modules package-lock.json yarn.lock .next && npm install
+        # Or if using Yarn
+        # rm -rf node_modules yarn.lock .next && yarn install
         ```
-    *   **Reinstall all dependencies:** Sometimes, `node_modules` can become corrupted.
-        ```bash
-        rm -rf node_modules
-        rm -f package-lock.json # Or yarn.lock / pnpm-lock.yaml
-        npm install             # Or yarn / pnpm install
-        ```
+        This removes existing installations and forces a fresh install, alongside clearing the Next.js cache.
 
-3.  **Verify Import Path and File Existence:**
-    *   **Locate the import statement:** Find where 'X' is being imported in your code.
-    *   **Check for typos:** Carefully compare the import path with the actual file/directory name. Look for simple spelling mistakes.
-    *   **Case sensitivity:** Ensure the casing of the import path exactly matches the file system's casing. On Linux-based systems (most CI/CD, Docker, cloud environments), `mycomponent.tsx` is different from `MyComponent.tsx`.
-    *   **Relative vs. Absolute:** If using a relative path (e.g., `./`, `../`), manually trace the path to ensure it leads to the correct file. If using an absolute path or alias (e.g., `@/components`), refer to step 4.
-    *   **Does the file exist?** The simplest check: navigate to the expected file location in your terminal or file explorer. If it's not there, that's your problem.
-
-4.  **Review `tsconfig.json` (for TypeScript Projects):**
-    *   If you're using path aliases like `@/components` or `~lib`, these are configured in your `tsconfig.json` under `compilerOptions.baseUrl` and `compilerOptions.paths`.
-    *   Ensure `baseUrl` is correctly set (often `.` for the project root).
-    *   Verify that `paths` correctly maps your aliases to actual directories.
+4.  **Inspect `tsconfig.json` or `jsconfig.json` (for Path Aliases):**
+    *   If you're using path aliases (e.g., `@components`, `@utils`), open your `tsconfig.json` (TypeScript) or `jsconfig.json` (JavaScript).
+    *   Ensure that `compilerOptions.baseUrl` is set correctly (often `.` for the project root).
+    *   Verify that the `compilerOptions.paths` property maps your alias (e.g., `@components/*`) to the correct physical directory (e.g., `["src/components/*"]`).
     *   Example:
         ```json
         // tsconfig.json
         {
           "compilerOptions": {
-            "baseUrl": ".",
+            "baseUrl": ".", // Important!
             "paths": {
-              "@/components/*": ["components/*"],
-              "@/lib/*": ["lib/*"]
+              "@components/*": ["src/components/*"],
+              "@utils/*": ["src/utils/*"]
             }
           }
         }
         ```
-        If your `components` folder is directly in the project root, this setup maps `@/components/MyComponent` to `./components/MyComponent`. I've often seen `baseUrl` being wrong or `paths` not matching the actual file structure.
+    *   Next.js also supports direct aliases in `next.config.js` via Webpack configuration, but the `tsconfig.json`/`jsconfig.json` method is generally preferred for clarity and IDE support.
 
-5.  **Inspect `next.config.js` for Custom Webpack Configurations:**
-    *   If you've customized Next.js's Webpack configuration, review it for any custom resolvers, aliases, or loaders that might be misconfigured or missing.
-    *   For example, if you're importing SVGs as React components, you need a specific Webpack rule. If that rule is broken, you might see "Can't resolve 'my-icon.svg'".
-    *   Check for packages like `next-transpile-modules` which are used for transpiling packages outside the `node_modules` directory, common in monorepos. An incorrect `transpilePackages` array can lead to this error.
+5.  **Clear Next.js Cache and Restart Development Server:**
+    *   Next.js caches build artifacts in the `.next` folder. Stale caches can cause issues, especially after dependency updates or path changes.
+    *   Delete the `.next` directory: `rm -rf .next`
+    *   Then, restart your development server: `npm run dev`
+    *   I've personally found this step crucial after significant refactoring, as it forces Next.js to re-evaluate all modules from scratch.
 
-6.  **Clear Next.js and Package Manager Caches:**
-    *   Sometimes, stale build artifacts or package manager caches can interfere.
-    *   **Delete `.next` folder:** This clears Next.js's build cache.
-        ```bash
-        rm -rf .next
+6.  **Check for Case Sensitivity Mismatches:**
+    *   This is particularly important if your development environment (e.g., Windows, default macOS) is case-insensitive, but your build environment (e.g., Linux, Vercel) is case-sensitive.
+    *   Ensure that the file name in your `import` statement (`MyComponent.tsx`) exactly matches the actual file name on disk (`MyComponent.tsx`, not `myComponent.tsx`). Do this for all directories in the path as well.
+    *   You can use `ls -F <directory>` or your IDE's file explorer to verify actual casing.
+
+7.  **Consider `next.config.js` for Transpilation (Advanced):**
+    *   If you're trying to import a package from `node_modules` that requires specific transpilation (e.g., it's written in ESM and your project is CJS, or uses newer JS features not covered by default), you might need `next-transpile-modules` or a similar solution.
+    *   This usually manifests as an error inside a `node_modules` file, not directly "Can't resolve 'X'", but it's worth noting if resolution issues persist with external packages.
+    *   Example using `next-transpile-modules` (if necessary):
+        ```javascript
+        // next.config.js
+        const withTM = require('next-transpile-modules')(['some-untranspiled-package']);
+
+        module.exports = withTM({
+          // your other Next.js config
+        });
         ```
-    *   **Clean package manager cache (optional but can help):**
-        ```bash
-        npm cache clean --force # For npm
-        # yarn cache clean       # For yarn (older versions)
-        # pnpm store prune      # For pnpm
-        ```
-    *   After clearing, rerun `npm install` (or equivalent) and `next dev` or `next build`.
 
-7.  **Consider Monorepo Specifics:**
-    *   If in a monorepo, ensure `package.json` `workspaces` are correctly defined.
-    *   Verify that internal packages are properly linked or installed in the root `node_modules`. Sometimes, running `npm install` or `yarn install` at the monorepo root is needed to resolve links.
+8.  **Monorepo-Specific Checks:**
+    *   If you're in a monorepo, verify that internal packages are correctly linked or hoisted.
+    *   Ensure your workspace configuration (e.g., in `package.json` for Yarn/pnpm workspaces) correctly includes all relevant packages.
+    *   For TypeScript monorepos, check if `tsconfig.json` `references` are correctly configured if you're using project references.
 
 ## Code Examples
 
-Here are some concise, copy-paste ready examples of common fixes:
+Here are some concise examples demonstrating common fixes:
 
-**1. Installing a Missing Third-Party Package:**
+**1. Correcting a Relative Import Path:**
 
-If the error is: `Module not found: Can't resolve 'react-query'`
-
-```bash
-# Using npm
-npm install @tanstack/react-query
-# Using yarn
-yarn add @tanstack/react-query
-# Using pnpm
-pnpm add @tanstack/react-query
-```
-
-**2. Correcting a Local Path Typo or Case Mismatch:**
-
-If you have a file `./components/MyButton.tsx` and the error is: `Module not found: Can't resolve './components/mybutton'`
+If your `components/Button/Button.tsx` file tries to import `styles.module.css` from the same folder:
 
 ```javascript
-// Incorrect import statement
-import MyButton from './components/mybutton'; // 'mybutton' is lowercase
+// src/components/Button/Button.tsx
+// Incorrect (looking two levels up for 'styles')
+// import styles from '../../styles.module.css';
 
-// Correct import statement (case-sensitive filename)
-import MyButton from './components/MyButton';
+// Correct (looking in the same directory)
+import styles from './styles.module.css';
 ```
 
-**3. Configuring `tsconfig.json` for Path Aliases:**
+**2. Fixing Path Aliases with `tsconfig.json`:**
 
-If the error is: `Module not found: Can't resolve '@/lib/utils'` and you want to use absolute imports.
-
-First, ensure your `tsconfig.json` (or `jsconfig.json` for JS projects) is configured:
+Assuming your source code is in `src/`, and you want to use `@components` for `src/components`:
 
 ```json
-// tsconfig.json (at your project root)
+// tsconfig.json (or jsconfig.json)
 {
   "compilerOptions": {
-    "baseUrl": ".", // Important: this sets the base for your paths
+    "baseUrl": ".", // Very important!
     "paths": {
-      "@/components/*": ["components/*"], // Maps @/components to the 'components' folder
-      "@/lib/*": ["lib/*"],             // Maps @/lib to the 'lib' folder
-      "@/styles/*": ["styles/*"]         // Example for styles
-    },
-    // ... other compiler options
+      "@components/*": ["src/components/*"],
+      "@utils/*": ["src/utils/*"]
+    }
   },
-  // ... other tsconfig options
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx"]
 }
 ```
 
-Then, use the alias in your code:
+Then, import using the alias:
 
 ```javascript
-// src/app/page.tsx or any other file
-import { someUtilityFunction } from '@/lib/utils';
-import MyHeader from '@/components/Header';
+// src/pages/index.tsx
+import { Button } from '@components/Button/Button'; // Assuming Button.tsx is in src/components/Button/
+import { formatDate } from '@utils/date'; // Assuming date.ts is in src/utils/
+```
+
+**3. Comprehensive Cache Clearing and Reinstallation:**
+
+```bash
+# For npm users:
+rm -rf node_modules .next package-lock.json && npm install && npm run dev
+
+# For Yarn users:
+rm -rf node_modules .next yarn.lock && yarn install && yarn dev
+
+# For pnpm users:
+rm -rf node_modules .next pnpm-lock.yaml && pnpm install && pnpm dev
 ```
 
 ## Environment-Specific Notes
 
-The "Module not found" error can behave slightly differently or have unique triggers depending on your environment.
+The "Module not found" error can behave differently or have specific root causes depending on your development and deployment environment.
 
-### Local Development (`next dev`)
+*   **Local Development (Windows/macOS):**
+    *   Often the least strict, especially regarding file path case sensitivity. You might have `mycomponent.tsx` imported as `MyComponent.tsx` and it works fine on your machine.
+    *   `node_modules` corruption or simple typos are the most frequent causes here.
+    *   Quick iterations mean clearing `.next` and `node_modules` is usually fast to test.
 
-*   **File System Watchers:** While `next dev` is usually robust, sometimes the file system watcher can miss changes, especially for newly added files or changes in `tsconfig.json`. Restarting the dev server (`npm run dev` or `yarn dev`) often resolves this.
-*   **Case Sensitivity:** If developing on Windows, the case-insensitivity of the file system can mask real case errors. The error might not appear until deployment to a Linux-based environment (e.g., CI/CD, Docker, Vercel). Always be explicit with casing.
-*   **Hot Module Replacement (HMR):** With HMR, changes are injected without a full refresh. If the error appears after an HMR update but disappears after a full page refresh (or server restart), it might be an HMR-specific issue, though less common for module resolution.
+*   **Docker Containers:**
+    *   **Case Sensitivity:** Docker containers run on Linux, so any case sensitivity mismatches that worked locally on Windows/macOS will break the build inside Docker. This is a very common source of frustration.
+    *   **`node_modules` Caching/Copying:** Ensure your `Dockerfile` correctly copies your `package.json` and `yarn.lock`/`package-lock.json`, and then runs `npm install` *before* copying the rest of your application code. If `node_modules` is copied from the host or is a volume mount, permission issues or OS differences can arise.
+    *   **Build Context:** The Docker build context might not include all necessary files if you're not careful with your `.dockerignore`.
+    *   *I've spent countless hours debugging this in production environments where the build would pass, but the runtime failed due to subtly mismatched `node_modules` in the image.*
 
-### Build Environment (CI/CD, Vercel, Netlify, etc.)
-
-*   **Fresh Installs:** Cloud build environments typically perform a clean `npm install` (or `yarn`/`pnpm`) from scratch. This means `node_modules` corruption is less likely, but *missing* `dependencies` (especially if they were accidentally in `devDependencies` locally) will be exposed.
-*   **Strict `NODE_ENV`:** Build processes usually run with `NODE_ENV=production`. Ensure your `next.config.js` or any conditional logic doesn't inadvertently exclude necessary modules or paths based on this environment variable.
-*   **Case Sensitivity:** This is the biggest culprit I've encountered in CI/CD. Developers on Windows create `components/Button.tsx` but import `components/button.tsx`. Their local `next dev` works, but the Linux-based build server fails. Running `git config core.ignorecase false` locally can help detect these issues before pushing to production.
-*   **Build Caching:** While CI/CD often builds from scratch, some platforms offer build caching. If `node_modules` or `.next` are cached incorrectly, it can sometimes lead to stale resolution issues. Clearing the build cache on the platform might be necessary.
-
-### Docker Containers
-
-*   **`COPY` and `WORKDIR`:** Ensure your `Dockerfile` correctly copies all necessary source files, `package.json`, and lock files into the container. The `WORKDIR` instruction must also be set correctly, as all subsequent commands (like `npm install`) will run relative to this directory.
-    ```dockerfile
-    # Example Dockerfile snippet
-    WORKDIR /app
-    COPY package.json yarn.lock ./
-    RUN yarn install --frozen-lockfile
-    COPY . . # Copy source code
-    RUN yarn build
-    ```
-    If you forget to `COPY` your `lib` folder, for instance, any imports from `@/lib` will fail inside the container.
-*   **Multi-Stage Builds:** In a multi-stage build, be careful not to accidentally exclude necessary files when moving from the build stage to the final runtime stage. Only copy what's absolutely needed, but ensure *all* resolved files from the build step are present.
-*   **Node.js Version:** In rare cases, a specific Node.js version might have subtle differences in module resolution or how it interacts with Webpack. Ensure your Docker image uses a Node.js version compatible with your Next.js project.
+*   **Cloud Deployment (Vercel, AWS Amplify, Netlify, etc.):**
+    *   **Linux Build Environment:** Like Docker, these platforms use Linux-based build environments, making case sensitivity a critical factor. Double-check all file and folder names.
+    *   **Dependency Installation:** Verify the build logs from your cloud provider. Did `npm install` complete successfully? Were there any warnings or errors during the dependency installation step? Sometimes a package might fail to install due to a missing build tool on the cloud's build image.
+    *   **Build Cache:** Many platforms offer options to clear the build cache. If you suspect stale dependencies or `.next` artifacts, try triggering a deploy with a cleared cache.
+    *   **Environment Variables:** Ensure any environment variables crucial for module resolution (e.g., related to specific package versions or build flags) are correctly configured in your cloud environment.
+    *   **Production Dependencies:** Make sure all packages required at runtime are in `dependencies` in `package.json`, not `devDependencies`. Production builds often strip `devDependencies`.
 
 ## Frequently Asked Questions
 
-**Q: The module 'X' exists in my project, and I double-checked the path. Why does it still fail?**
-**A:** This usually points to a configuration issue or a cache problem.
-1.  **TypeScript `tsconfig.json`:** If using path aliases (e.g., `@/components`), ensure `baseUrl` and `paths` are correctly set and that the alias points to the correct location relative to `baseUrl`.
-2.  **Case Sensitivity:** Confirm the import path's casing perfectly matches the file system's casing, especially if you developed on a case-insensitive OS (Windows) and are building on a case-sensitive one (Linux).
-3.  **Next.js Cache:** Delete the `.next` directory and `node_modules`, then reinstall dependencies and restart your dev server or rebuild.
-4.  **`next.config.js`:** Check if any custom Webpack configuration is interfering with module resolution.
+**Q: Why does it work locally but fail on my CI/CD pipeline or in Docker?**
+**A:** This is almost always a case sensitivity issue. Your local development environment (especially Windows or default macOS) is forgiving, but Linux-based CI/CD runners and Docker containers are not. `components/Button.tsx` is not the same as `Components/Button.tsx` on Linux. Other reasons include `node_modules` not being correctly installed or cached in the build environment, or subtle differences in Node.js versions.
 
-**Q: What if 'X' is a local file (e.g., `./utils/helper.js`), not a package from `node_modules`?**
-**A:** Focus on step 3 (`Verify Import Path and File Existence`).
-1.  **Exact Path:** Manually trace the `import` path relative to the importing file. Is `.` or `..` used correctly?
-2.  **File Existence & Name:** Confirm the file `helper.js` truly exists in the `utils` directory at that exact path, and its name and extension are spelled correctly with the right casing.
-3.  **`tsconfig.json` (`paths`):** If you're using an alias (e.g., `@/utils/helper`), ensure your `tsconfig.json` correctly maps `@/utils` to your `utils` directory.
+**Q: I've tried reinstalling `node_modules` and deleting `.next`, but it still fails. What next?**
+**A:** Go back to basics: meticulously verify the *exact* module name and path in the error message. Does the file or package *actually* exist at that location with that precise casing? If it's an alias, re-read your `tsconfig.json`/`jsconfig.json` very carefully. Try a direct, non-aliased import of the file to rule out alias issues. Sometimes, a full system restart can help clear any lingering file handle issues, though this is rare.
 
-**Q: Does `next.config.js` actually affect this type of error? I thought it was just for server-side configurations.**
-**A:** Yes, absolutely. `next.config.js` allows you to customize the underlying Webpack configuration for both client and server bundles. Any modifications you make to Webpack's `resolve` object (e.g., adding `alias` entries, custom `modules`, or `extensions`), or specific `module.rules` for handling different file types (like SVGs or specific CSS preprocessors), can directly cause or fix "Module not found" errors. For instance, if you're using a library that requires specific transpilation (e.g., ES Modules in `node_modules`), you might need `next-transpile-modules` configured in `next.config.js`.
+**Q: Can this be related to monorepos?**
+**A:** Yes, absolutely. Monorepos introduce complexities with package hoisting, workspace configurations, and cross-package dependencies. Ensure your `package.json` workspaces, `nohoist` settings (if using Yarn), and `tsconfig.json` project references are correctly configured and in sync across packages. The module might be missing from the root `node_modules` due to incorrect hoisting, or a local package isn't correctly built/linked.
 
-**Q: I'm using TypeScript, and everything works locally with `next dev`, but `next build` fails with this error. What's different?**
-**A:** This is a classic symptom of case sensitivity or `tsconfig.json` issues on your build server.
-1.  **Case Sensitivity:** Your local Windows machine might tolerate `import styles from './styles.module.css';` even if the file is `Styles.module.css`, but a Linux build server will not. This is the most common reason I've seen.
-2.  **`tsconfig.json` differences:** Ensure the build environment is picking up the correct `tsconfig.json` and that all `paths` and `baseUrl` configurations are robust.
-3.  **Environmental Variables:** Very occasionally, environment variables present in your local dev setup but absent during build could affect conditional imports or module loading.
+**Q: What if the module is dynamically imported using `import()`?**
+**A:** Dynamic imports still need to resolve to a valid path. The issue would likely be with the string literal or variable passed to `import()`. Ensure it forms a correct, resolvable path. For example, `import('../components/MyComponent')` needs `MyComponent` to exist at that path. If the path is constructed dynamically (e.g., `import(\`../components/${componentName}\`)`), double-check the value of `componentName`.
+
+**Q: Does the Next.js version matter for this error?**
+**A:** While the core module resolution mechanism remains stable across Next.js versions, updates (especially major ones) can sometimes change underlying Webpack/SWC configurations or introduce new behaviors that might subtly affect how certain types of modules are resolved, particularly for advanced features like Server Components or Edge Runtimes. Always consult the official Next.js upgrade guides and release notes if you encounter this error right after an upgrade.
 
 ## Related Errors
