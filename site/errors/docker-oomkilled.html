@@ -124,194 +124,104 @@
     <div class="article-content">
       <h1 id="docker-oomkilled-container-killed-due-to-out-of-memory">Docker OOMKilled – container killed due to out of memory</h1>
 <blockquote>
-<p>Encountering Docker OOMKilled means your container ran out of memory and was terminated; this guide explains how to diagnose and resolve it efficiently.</p>
+<p>Encountering Docker OOMKilled means your container exceeded its memory limit and was terminated by the Linux kernel; this guide explains how to fix it.</p>
 </blockquote>
 <h2 id="what-this-error-means">What This Error Means</h2>
-<p>The "Docker OOMKilled" error indicates that your container was terminated by the Linux Out-Of-Memory (OOM) Killer. This happens when a process or group of processes within the container attempts to allocate more memory than is available or permitted to the container. The kernel, in an effort to prevent the entire host system from crashing due to memory exhaustion, selectively kills processes to free up resources. When a Docker container's processes are targeted by the OOM Killer, the container itself stops running, marked with an <code>OOMKilled</code> status. In my experience, this is often a critical signal that your application's resource demands are not being met by its allocated environment.</p>
+<p>When you run <code>docker inspect &lt;container_id&gt;</code>, seeing <code>"OOMKilled": true</code> and a exit code of <code>137</code> means the Linux kernel's Out-Of-Memory killer terminated your process. In my experience, this is one of the most abrupt failures in containerized environments because it leaves almost no application-level stack trace. The process simply vanishes mid-execution. </p>
+<p>Exit code 137 is a combination of 128 plus the standard termination signal SIGKILL (9). Unlike SIGTERM, SIGKILL gives your application zero time to clean up connections, flush buffers, or write crash dumps. The kernel intervenes directly when the system or container hits a hard memory boundary to preserve host stability.</p>
 <h2 id="why-it-happens">Why It Happens</h2>
-<p>At its core, Docker OOMKilled occurs because the memory usage inside a container exceeded its assigned memory limit. Docker containers, by default, share the host's kernel and resources but can be constrained using control groups (cgroups). When you run a Docker container, you can specify a memory limit (<code>-m</code> or <code>--memory</code>). If this limit is hit, or if the Docker host itself runs critically low on memory, the OOM Killer steps in. It's a protection mechanism. Without it, a runaway process in one container could potentially starve the entire host machine, including other critical services, leading to system instability or a full crash. I've seen this in production when a seemingly minor code change introduced a memory leak, leading to cascading OOMKills across multiple services.</p>
+<p>Linux relies on cgroups (control groups) to manage and isolate resource usage for processes. When you assign a memory limit to a Docker container using the <code>--memory</code> flag, Docker configures the cgroup memory limit for that container's namespace. </p>
+<p>As your application consumes RAM—whether through heap allocation, file caching, or memory leaks—the kernel tracks the total usage against this cgroup limit. The moment allocation requests exceed the permitted threshold and swap space is either exhausted or disabled, the kernel sweeps in. It selects the process consuming the most memory within that cgroup and issues an immediate SIGKILL. </p>
 <h2 id="common-causes">Common Causes</h2>
-<p>Identifying the root cause of OOMKilled events can sometimes be a bit of a detective job. Here are the most common culprits I've encountered:</p>
+<p>I have seen this in production when several recurring anti-patterns manifest in backend workloads:</p>
 <ol>
-<li><strong>Application Memory Leaks:</strong> This is perhaps the most insidious cause. Your application might be continuously allocating memory without properly releasing it, leading to a gradual increase in memory footprint until it hits the limit. This could be due to unclosed file handles, unreferenced objects, or growing data structures.</li>
-<li><strong>Insufficient Memory Limits:</strong> The most straightforward cause. The memory allocated to the container (via Docker or orchestrator settings) is simply too low for the application's normal operation, especially under peak load. Default limits are often generous but not always adequate for specific workloads.</li>
-<li><strong>High Traffic/Load Spikes:</strong> An increase in user requests or data processing can significantly boost an application's memory usage. If your memory limits are set based on average load, a sudden spike can push it over the edge.</li>
-<li><strong>Inefficient Code/Algorithm:</strong> Sometimes the application itself is just very memory-hungry due to inefficient data structures, algorithms, or libraries it uses. For example, processing large datasets entirely in memory when a streaming approach would be more suitable.</li>
-<li><strong>Runtime Overhead:</strong> Interpreted languages like Python or Java have their own runtime environments (JVM, Python interpreter) that consume memory in addition to your application code. Garbage collection in Java, for instance, can temporarily increase memory usage. Misconfigured JVM settings can exacerbate this.</li>
-<li><strong>Dependency Bloat:</strong> External libraries or frameworks can introduce significant memory overhead that wasn't accounted for when estimating resource needs.</li>
-<li><strong>Misconfigured Docker Host:</strong> Less common, but if the Docker daemon itself or other processes on the host consume excessive memory, it can indirectly lead to OOMKilled events for containers, even if they aren't explicitly hitting their own limits.</li>
+<li><strong>Unbounded JVM or Node.js Heap Sizes</strong>: Languages with garbage collectors often need explicit memory boundaries. If a Node.js process defaults to its V8 heap limit without accounting for container constraints, it will happily consume memory until the kernel kills it.</li>
+<li><strong>Memory Leaks</strong>: A slow leak in a long-running Python or Go service that goes unnoticed in staging can exhaust container limits over several days of production traffic.</li>
+<li><strong>Heavy Data Processing</strong>: Loading large CSVs, running unpaginated database queries, or processing massive payloads entirely in memory during an API request spike.</li>
+<li><strong>Missing or Misconfigured Limits</strong>: Running containers without a <code>-m</code> or <code>memory</code> limit flag causes them to consume all available host RAM until the entire Docker host goes down or triggers a system-wide OOM kill.</li>
 </ol>
 <h2 id="step-by-step-fix">Step-by-Step Fix</h2>
-<p>Addressing an OOMKilled error requires a systematic approach.</p>
+<p>When diagnosing and resolving an OOMKilled incident, follow these steps systematically:</p>
 <ol>
 <li>
-<h3 id="identify-the-oomkilled-event">Identify the OOMKilled Event</h3>
-<p>First, confirm that the container was indeed OOMKilled.<br />
+<p><strong>Confirm the OOM Event</strong><br />
+   Run the inspect command to verify that the exit code is 137 and <code>OOMKilled</code> is true.<br />
 <code>bash
-docker ps -a</code><br />
-Look for containers with <code>Exited (137)</code> or <code>Exited (137) OOMKilled</code> status. An <code>Exit Code 137</code> specifically means the process received a <code>SIGKILL</code> signal, which is what the OOM killer sends.<br />
-To get more details, inspect the container:<br />
+   docker inspect --format='{{json .State}}' your_container_name</code></p>
+</li>
+<li>
+<p><strong>Inspect System Kernel Logs</strong><br />
+   Check the host machine's system logs to see the exact memory footprint at the time of the kill.<br />
 <code>bash
-docker inspect &lt;container_id_or_name&gt; | grep OOMKilled</code><br />
-This will show <code>OOMKilled: true</code> if it was.</p>
-</li>
-<li>
-<h3 id="review-container-logs">Review Container Logs</h3>
-<p>Check the application logs for any clues leading up to the OOM event.<br />
+   dmesg -T | grep -i oom</code><br />
+   Or on systemd-based hosts:<br />
 <code>bash
-docker logs &lt;container_id_or_name&gt;</code><br />
-Sometimes applications log memory warnings or errors just before termination.</p>
+   journalctl -k -g "Out of memory" -n 50</code></p>
 </li>
 <li>
-<h3 id="check-current-memory-limits">Check Current Memory Limits</h3>
-<p>Determine what memory limits were applied to the container.<br />
+<p><strong>Analyze Current Container Memory Usage</strong><br />
+   Monitor live memory consumption to establish a baseline before making changes.<br />
 <code>bash
-docker inspect &lt;container_id_or_name&gt; | grep Memory</code><br />
-Look for <code>Memory</code> and <code>MemorySwap</code> under the <code>HostConfig</code> section. If no explicit limit was set, it might show <code>0</code>, meaning no limit was enforced by Docker, making the host's overall memory the effective limit.</p>
+   docker stats your_container_name</code></p>
 </li>
 <li>
-<h3 id="monitor-memory-usage">Monitor Memory Usage</h3>
-<p>While the container is running (if it can start), monitor its memory consumption.<br />
+<p><strong>Adjust Container Memory Limits</strong><br />
+   Update your Docker run command or orchestration configuration to allocate more RAM. Ensure you test under load.<br />
 <code>bash
-docker stats &lt;container_id_or_name&gt;</code><br />
-This command provides real-time statistics. Observe if memory usage steadily climbs towards the limit or if it spikes suddenly. If you can't run it long enough, consider running a new instance with increased limits temporarily to get a baseline. For more persistent monitoring, tools like <code>cAdvisor</code>, Prometheus with Node Exporter, or cloud-native monitoring solutions are invaluable.</p>
+   docker run -d --memory="2g" --memory-swap="2g" my-backend-service:latest</code></p>
 </li>
 <li>
-<h3 id="profile-application-memory-usage">Profile Application Memory Usage</h3>
-<p>This is often the most effective step for identifying memory leaks or inefficient code.</p>
-<ul>
-<li><strong>Python:</strong> Use <code>memory_profiler</code>, <code>objgraph</code>, or <code>py-spy</code>.</li>
-<li><strong>Java:</strong> Use <code>jstat -gc</code>, <code>jmap -heap</code>, VisualVM, or YourKit.</li>
-<li><strong>Node.js:</strong> Use <code>heapdump</code>, <code>node-memwatch</code>, or Chrome DevTools for profiling.</li>
-<li><strong>Go:</strong> Use <code>pprof</code>.<br />
-Run these tools against your application locally or in a test environment to identify memory-hungry functions or data structures.</li>
-</ul>
-</li>
-<li>
-<h3 id="adjust-docker-memory-limits">Adjust Docker Memory Limits</h3>
-<p>If monitoring suggests your application legitimately needs more memory than allocated, increase the limits.</p>
-<ul>
-<li><strong>For <code>docker run</code>:</strong><br />
-<code>bash
-    docker run -m 512m -p 80:80 my-app:latest</code><br />
-    This sets a memory limit of 512 MB. Experiment with values like <code>256m</code>, <code>1g</code>, <code>2g</code>.</li>
-<li><strong>For <code>docker-compose</code>:</strong> Modify your <code>docker-compose.yml</code> file.<br />
-<code>yaml
-    version: '3.8'
-    services:
-      my-app:
-        image: my-app:latest
-        ports:
-          - "80:80"
-        deploy:
-          resources:
-            limits:
-              memory: 512M # Or 1G, 2G etc.</code><br />
-    Remember to rebuild and restart your services after changes: <code>docker-compose up --build -d</code>.</li>
-</ul>
-</li>
-<li>
-<h3 id="optimize-application-code">Optimize Application Code</h3>
-<p>This is the long-term solution. Based on your profiling results, refactor code to:</p>
-<ul>
-<li>Reduce in-memory data structures.</li>
-<li>Implement streaming for large data processing.</li>
-<li>Fix explicit memory leaks (e.g., closing resources, dereferencing objects).</li>
-<li>Tune garbage collection parameters for runtimes like JVM.</li>
-</ul>
-</li>
-<li>
-<h3 id="scale-host-resources">Scale Host Resources</h3>
-<p>If multiple containers on a single host are consistently running into OOM issues, even after increasing individual container limits, the underlying Docker host might simply be undersized. Consider upgrading the host's RAM or distributing your workload across more hosts.</p>
+<p><strong>Tune Application Runtimes</strong><br />
+   Configure your application's internal memory flags (such as JVM <code>-Xmx</code> or Node.js <code>--max-old-space-size</code>) to sit safely <em>below</em> the container's hard limit, leaving room for non-heap allocations like buffers and native modules.</p>
 </li>
 </ol>
 <h2 id="code-examples">Code Examples</h2>
-<p>Here are common ways to set memory limits for Docker containers:</p>
-<p><strong>1. Running a container with a specific memory limit (Docker CLI):</strong></p>
-<p>This command starts a Nginx container with a memory limit of 256 megabytes.</p>
-<div class="highlight"><pre><span></span><code>docker<span class="w"> </span>run<span class="w"> </span>-d<span class="w"> </span>--name<span class="w"> </span>my-nginx<span class="w"> </span>-p<span class="w"> </span><span class="m">80</span>:80<span class="w"> </span>--memory<span class="o">=</span><span class="s2">"256m"</span><span class="w"> </span>nginx:latest
-</code></pre></div>
+<p>When configuring Docker Compose or Kubernetes, explicit limits prevent unexpected container termination. Here is a production-ready snippet for Docker Compose:</p>
+<div class="highlight"><pre><span></span><code><span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="s">'3.8'</span>
 
-<p><strong>2. Defining memory limits in <code>docker-compose.yml</code>:</strong></p>
-<p>This <code>docker-compose.yml</code> snippet configures a service <code>web</code> to use a maximum of 1 gigabyte of memory.</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># docker-compose.yml</span>
-<span class="nt">version</span><span class="p">:</span><span class="w"> </span><span class="s">'3.8'</span>
 <span class="nt">services</span><span class="p">:</span>
-<span class="w">  </span><span class="nt">web</span><span class="p">:</span>
-<span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">my-backend-app:latest</span>
+<span class="w">  </span><span class="nt">api</span><span class="p">:</span>
+<span class="w">    </span><span class="nt">image</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">my-backend-service:latest</span>
 <span class="w">    </span><span class="nt">ports</span><span class="p">:</span>
-<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">"8080:8080"</span>
-<span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
-<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">JAVA_OPTS="-Xmx768m"</span><span class="w"> </span><span class="c1"># Example for Java apps, ensure this is less than Docker limit</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="s">"8000:8000"</span>
 <span class="w">    </span><span class="nt">deploy</span><span class="p">:</span>
 <span class="w">      </span><span class="nt">resources</span><span class="p">:</span>
 <span class="w">        </span><span class="nt">limits</span><span class="p">:</span>
-<span class="w">          </span><span class="nt">memory</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1G</span>
+<span class="w">          </span><span class="nt">cpus</span><span class="p">:</span><span class="w"> </span><span class="s">'2'</span>
+<span class="w">          </span><span class="nt">memory</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">1024M</span>
 <span class="w">        </span><span class="nt">reservations</span><span class="p">:</span>
-<span class="w">          </span><span class="nt">memory</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">512M</span><span class="w"> </span><span class="c1"># Optional: ensures at least 512MB is available</span>
+<span class="w">          </span><span class="nt">cpus</span><span class="p">:</span><span class="w"> </span><span class="s">'1'</span>
+<span class="w">          </span><span class="nt">memory</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">512M</span>
+<span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
+<span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">NODE_OPTIONS=--max-old-space-size=768</span>
 </code></pre></div>
 
-<p><strong>3. Example Dockerfile for a Python application demonstrating potential memory usage:</strong></p>
-<p>This example demonstrates a Python application that could consume a lot of memory if not handled carefully, potentially leading to OOMKilled.</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># app.py</span>
-<span class="k">def</span><span class="w"> </span><span class="nf">create_large_list</span><span class="p">(</span><span class="n">size</span><span class="p">):</span>
-    <span class="c1"># This will consume 'size' * (size_of_int + overhead) bytes</span>
-    <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="n">size</span><span class="p">))</span>
-
-<span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
-    <span class="nb">print</span><span class="p">(</span><span class="s2">"Starting memory-intensive task..."</span><span class="p">)</span>
-    <span class="c1"># Attempt to create a list of 100 million integers</span>
-    <span class="c1"># This might easily exceed typical container memory limits</span>
-    <span class="n">large_data</span> <span class="o">=</span> <span class="n">create_large_list</span><span class="p">(</span><span class="mi">100_000_000</span><span class="p">)</span>
-    <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Created a list with </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">large_data</span><span class="p">)</span><span class="si">}</span><span class="s2"> elements."</span><span class="p">)</span>
-    <span class="c1"># Simulate work</span>
-    <span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
-    <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="mi">3600</span><span class="p">)</span> <span class="c1"># Keep running to observe memory</span>
+<p>For a Python application processing large batches of data, streaming chunks instead of loading everything into memory prevents OOM errors entirely:</p>
+<div class="highlight"><pre><span></span><code><span class="k">def</span><span class="w"> </span><span class="nf">process_large_file</span><span class="p">(</span><span class="n">file_path</span><span class="p">,</span> <span class="n">chunk_size</span><span class="o">=</span><span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span><span class="p">):</span>
+    <span class="c1"># Stream the file in 1MB chunks to keep memory flat</span>
+    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">file_path</span><span class="p">,</span> <span class="s2">"rb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+        <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+            <span class="n">chunk</span> <span class="o">=</span> <span class="n">f</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="n">chunk_size</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">chunk</span><span class="p">:</span>
+                <span class="k">break</span>
+            <span class="c1"># Process the chunk safely without spiking RAM</span>
+            <span class="n">handle_chunk</span><span class="p">(</span><span class="n">chunk</span><span class="p">)</span>
 </code></pre></div>
 
-<div class="highlight"><pre><span></span><code><span class="c"># Dockerfile</span>
-<span class="k">FROM</span><span class="w"> </span><span class="s">python:3.9-slim-buster</span>
-
-<span class="k">WORKDIR</span><span class="w"> </span><span class="s">/app</span>
-
-<span class="k">COPY</span><span class="w"> </span>requirements.txt<span class="w"> </span>.
-<span class="k">RUN</span><span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>-r<span class="w"> </span>requirements.txt
-
-<span class="k">COPY</span><span class="w"> </span>app.py<span class="w"> </span>.
-
-<span class="k">CMD</span><span class="w"> </span><span class="p">[</span><span class="s2">"python"</span><span class="p">,</span><span class="w"> </span><span class="s2">"app.py"</span><span class="p">]</span>
-</code></pre></div>
-
-<p>To test this, build it (<code>docker build -t my-mem-app .</code>) and run it with a tight memory limit (<code>docker run -m 256m my-mem-app</code>). It will likely get OOMKilled quickly.</p>
 <h2 id="environment-specific-notes">Environment-Specific Notes</h2>
-<p>The context in which your containers run significantly impacts how you approach OOMKilled issues.</p>
-<ul>
-<li>
-<p><strong>Docker Desktop (Local Development):</strong> On Docker Desktop (Mac, Windows), containers run inside a lightweight Linux VM. The memory available to this VM is configurable. If your containers are frequently OOMKilled locally, first check the Docker Desktop settings for the VM's allocated RAM. Increasing that often solves local development issues, but remember it doesn't fix inefficient application code. It just pushes the problem further down the line. Debugging locally is often easier due to direct access to tools.</p>
-</li>
-<li>
-<p><strong>Cloud Orchestrators (Kubernetes, AWS ECS, Azure Container Instances):</strong></p>
-<ul>
-<li><strong>Kubernetes:</strong> Here, <code>resources.limits.memory</code> defined in your pod specification is critical. If a container exceeds this limit, Kubernetes will terminate the pod with an OOMKilled event. The node itself also has memory, and if the sum of all pod memory requests/limits exceeds node capacity, scheduling issues or node-level OOM events can occur. For Java applications, it's vital to ensure JVM <code>Xmx</code> settings are slightly <em>less</em> than the container's memory limit, to account for native memory usage by the JVM.</li>
-<li><strong>AWS ECS/Fargate:</strong> Memory limits are set at the task definition level. For Fargate, you choose a CPU/Memory combination, and the total memory is divided amongst containers in a task. Understanding how memory is shared or dedicated is crucial. I've often seen OOMs on Fargate where the application's runtime overhead was underestimated relative to the chosen task memory.<br />
-Monitoring in these environments is typically done via cloud-native tools (e.g., CloudWatch for AWS, Stackdriver for GCP, Azure Monitor for Azure) integrated with your orchestrator.</li>
-</ul>
-</li>
-<li>
-<p><strong>Bare Metal / VM Docker Host:</strong> When running Docker directly on a Linux server, containers share the host kernel directly. Memory limits imposed by Docker (<code>-m</code>) are enforced by cgroups. If a container with no explicit memory limit consumes too much RAM, it can exhaust the host's memory, leading to the OOM Killer targeting <em>any</em> process, potentially even the Docker daemon itself or other crucial system services. This can be more disruptive than an OOM in an orchestrated environment.</p>
-</li>
-</ul>
+<p>Local development environments often mask memory issues. On Docker Desktop for Mac or Windows, the underlying Linux virtual machine has a default global memory ceiling (often 2GB or 4GB). If you run multiple heavy microservices locally, you might hit system-wide OOM events that do not manifest identically in cloud environments where limits are enforced per-container via orchestration tools like Kubernetes or AWS ECS.</p>
+<p>In cloud environments, cloud providers handle container orchestration differently. For instance, AWS ECS with Fargate strictly enforces the task-level memory limit. If your task exceeds its allocated memory, Fargate stops the task immediately with an <code>Essential container in task exited</code> error code. Kubernetes will evict or kill pods with an <code>OOMKilled</code> status as soon as they cross the container spec limit, triggering a restart loop if the traffic pattern or payload size remains constant.</p>
 <h2 id="frequently-asked-questions">Frequently Asked Questions</h2>
-<p><strong>Q: What's the difference between <code>OOMKilled</code> and <code>Exit Code 137</code>?</strong><br />
-<strong>A:</strong> <code>OOMKilled</code> is a specific status reported by Docker, indicating that the container's main process was terminated by the Linux OOM killer. <code>Exit Code 137</code> is the generic Unix exit status for a process that was terminated by a <code>SIGKILL</code> signal (signal number 9). The OOM killer sends a <code>SIGKILL</code>, so an <code>OOMKilled</code> status will typically also show <code>Exit Code 137</code>.</p>
-<p><strong>Q: How can I prevent OOMKilled errors in my CI/CD pipeline?</strong><br />
-<strong>A:</strong> Integrate memory profiling and load testing into your CI/CD. Run performance tests with realistic load profiles in environments that closely mimic production. Use tools like <code>docker stats</code> or cloud monitoring APIs to assert that memory usage stays within acceptable bounds for new builds. Automate this check to fail builds that exceed predefined memory thresholds.</p>
-<p><strong>Q: My container is OOMKilled even when <code>docker stats</code> shows plenty of memory available. Why?</strong><br />
-<strong>A:</strong> This can be misleading. <code>docker stats</code> shows the current memory usage and limits. The OOMKilled event happens <em>at the moment</em> the limit is exceeded. It could be a sudden spike (e.g., during initialization or a specific task) that <code>docker stats</code> didn't catch, or <code>docker stats</code> might not reflect certain types of kernel-level memory allocations that count towards the limit. Also, ensure you're looking at the <em>container's</em> memory limit, not the host's available memory. In some cases, if <code>MemorySwap</code> is enabled and exhausted first, it can also lead to OOM.</p>
-<p><strong>Q: Can I disable the OOM Killer for my Docker containers?</strong><br />
-<strong>A:</strong> While theoretically possible to tweak OOM killer scores for processes, it's generally a very bad idea for Docker containers. Disabling it would mean that an out-of-control container could consume all host memory, crashing the entire server and affecting all other services. The OOM Killer is a critical safety net. Instead of disabling it, focus on proper memory management and setting appropriate limits.</p>
+<p><strong>Q: Why does my container get killed even though <code>docker stats</code> showed it was only using 50% memory?</strong><br />
+A: <code>docker stats</code> calculates memory usage over an interval, whereas the kernel tracks allocations in real-time. A sudden spike—such as parsing a massive JSON payload or garbage collection overhead—can exceed the limit between polling intervals, leading to an instantaneous OOM kill.</p>
+<p><strong>Q: Should I configure swap memory inside my Docker containers?</strong><br />
+A: In most backend microservice architectures, I recommend disabling or matching swap to the memory limit (<code>--memory-swap</code> equal to <code>--memory</code>). Allowing unlimited swap can cause your application to page to disk during high load, resulting in severe performance degradation and latency spikes rather than a clean failure.</p>
+<p><strong>Q: How do I know if the host machine ran out of memory or just my container?</strong><br />
+A: Check <code>dmesg</code>. If the log entry specifies that a specific cgroup or container process was killed, it was an isolated container limit. If the log points to the system kernel killing arbitrary processes globally, the entire Docker host ran out of memory.</p>
+<p><strong>Q: Can I catch an OOM kill inside my application code to log it gracefully?</strong><br />
+A: No. Because the SIGKILL signal is sent by the operating system kernel directly to the process space without passing through the application runtime, your code cannot catch or handle the termination event.</p>
 <h2 id="related-errors">Related Errors</h2>
-<p>No related errors were specified for this article.</p>
+<p><em>(none)</em></p>
     </div>
 
     <!-- ── AdSense placement 2 – bottom of article ───────────────────────── -->
@@ -385,7 +295,7 @@ Monitoring in these environments is typically done via cloud-native tools (e.g.,
     <div class="container">
       <p class="footer-logo">⚡ ErrorFix.dev</p>
       <p>Practical, engineer-written guides for real-world software errors.</p>
-      <p style="margin-top:.5rem">Last updated: <time>December 28, 2026</time>.</p>
+      <p style="margin-top:.5rem">Last updated: <time>December 29, 2026</time>.</p>
       <p class="footer-links" style="margin-top:.75rem">
         <!-- ╔══════════════════════════════════════════════════════════════╗ -->
         <!-- ║  AFFILIATE LINKS – replace the href values below            ║ -->
