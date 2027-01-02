@@ -124,201 +124,85 @@
     <div class="article-content">
       <h1 id="python-importerror-cannot-import-name-x-from-y">Python ImportError: cannot import name 'X' from 'Y'</h1>
 <blockquote>
-<p>Encountering Python ImportError: cannot import name 'X' from 'Y' means Python could not find the specified 'X' within module 'Y'; this guide explains how to fix it.</p>
+<p>Encountering ImportError means Python cannot find the specific attribute you requested in the target module; this guide explains how to fix it.</p>
 </blockquote>
 <h2 id="what-this-error-means">What This Error Means</h2>
-<p>When you encounter <code>ImportError: cannot import name 'X' from 'Y'</code>, Python is telling you that while it successfully located and loaded the module <code>Y</code>, it then failed to find a specific name, <code>X</code>, within that module. This is distinct from a <code>ModuleNotFoundError</code>, which would indicate that Python couldn't even find module <code>Y</code> itself. Here, <code>Y</code> is present, but <code>X</code> isn't where Python expects it to be, or isn't exposed in a way that allows it to be imported.</p>
-<p>In practical terms, you're trying to use something that the <code>Y</code> module is supposed to provide, but it's either not there, not named correctly, or not accessible through the <code>from Y import X</code> syntax.</p>
+<p>When you run a Python script and hit an <code>ImportError: cannot import name 'X' from 'Y'</code>, Python is telling you that it successfully located module <code>Y</code>, but module <code>Y</code> does not contain an attribute, class, function, or variable named <code>X</code>. </p>
+<p>In my experience, developers often run into this issue during refactoring, package upgrades, or when dealing with confusing directory structures. Python evaluates imports at runtime, so this error will immediately halt your application execution when the interpreter hits that specific line of code.</p>
 <h2 id="why-it-happens">Why It Happens</h2>
-<p>This error primarily occurs because Python's importer mechanism, after locating <code>Y</code>, iterates through its contents (its namespace) looking for an identifier matching <code>X</code>. When it fails to find <code>X</code> within <code>Y</code>'s <code>__dict__</code> or <code>__all__</code> attributes, or through its standard member access, it raises this specific <code>ImportError</code>.</p>
-<p>From my experience, this usually boils down to a mismatch between what you <em>think</em> is in <code>Y</code> and what <em>actually</em> is. It's a common oversight, especially in larger projects or when refactoring.</p>
+<p>Python's import system relies on namespace resolution. When you write <code>from Y import X</code>, the interpreter executes module <code>Y</code> (if it hasn't already) and looks inside <code>Y.__dict__</code> for the key <code>X</code>. If <code>X</code> is missing from that dictionary, Python raises the <code>ImportError</code>. </p>
+<p>I've seen this in production when a codebase uses two different versions of a third-party library across environments, or when a local file shadows a standard library or installed package name. </p>
 <h2 id="common-causes">Common Causes</h2>
-<p>Let's break down the most frequent culprits I've run into with this error:</p>
+<p>Here are the most frequent root causes I encounter during day-to-day Python development:</p>
 <ol>
-<li><strong>Typo in the Name 'X':</strong> This is the simplest and most common cause. A simple spelling mistake or incorrect casing (remember Python is case-sensitive) for <code>X</code> means Python won't find it.</li>
-<li><strong>'X' Does Not Exist in 'Y':</strong> You might be trying to import a name that was removed, renamed, or never existed in <code>Y</code> in the first place. Sometimes developers assume certain functionalities are available in a module when they're actually located elsewhere or require a different import path.</li>
-<li><strong>Incorrect Relative Import:</strong> When using relative imports (e.g., <code>from . import X</code> or <code>from ..sub_module import X</code>), an incorrect path can lead Python to look for <code>X</code> in the wrong place within your package structure. This is particularly tricky in packages with complex directory layouts.</li>
-<li><strong><code>__init__.py</code> Issues in Packages:</strong> If <code>Y</code> is a package (a directory containing <code>__init__.py</code>), <code>X</code> might be a module or variable <em>inside</em> that package, but not explicitly exposed by <code>Y</code>'s <code>__init__.py</code>. For <code>from Y import X</code> to work, <code>X</code> must be directly available in the <code>Y</code> package's namespace, often achieved by <code>from .sub_module import X</code> within <code>Y/__init__.py</code>.</li>
-<li><strong>Circular Imports:</strong> Module <code>A</code> imports <code>B</code>, and <code>B</code> imports <code>A</code>. If <code>A</code> tries to import <code>X</code> from <code>B</code> <em>before</em> <code>B</code> has fully defined <code>X</code> (because <code>B</code> is waiting for <code>A</code> to finish loading), you can get this error. This is a subtle and often difficult-to-diagnose issue, especially in larger applications.</li>
-<li><strong>Name Shadowing or Scope Issues:</strong> Less common, but sometimes a local variable or a different import within <code>Y</code> might be shadowing the intended <code>X</code>, making it inaccessible from the <code>Y</code> module's top-level namespace.</li>
-<li><strong>Different Python Environments/Dependencies:</strong> You might have <code>Y</code> installed in one environment (e.g., your system Python) but be running your code in another (e.g., a virtual environment) where <code>Y</code> is a different version or not correctly installed, leading to <code>X</code> being missing. I've seen this in production when deployment environments have subtly different <code>pip freeze</code> outputs.</li>
-<li><strong>Missing <code>__all__</code> in <code>__init__.py</code> (less common cause):</strong> While <code>__all__</code> primarily affects <code>from Y import *</code> behavior, a poorly configured <code>__all__</code> could, in rare specific cases involving meta-importing, lead to confusion, though it's not the direct cause for <code>from Y import X</code> failures usually.</li>
+<li><strong>Typographical errors:</strong> You simply misspelled the class or function name in your import statement.</li>
+<li><strong>Circular imports:</strong> Module <code>A</code> tries to import from Module <code>B</code>, which in turn tries to import from Module <code>A</code>, leading to incomplete module initialization and missing attributes.</li>
+<li><strong>Local namespace shadowing:</strong> Your project contains a file named after a standard library or external package (e.g., naming a file <code>json.py</code> or <code>requests.py</code>), which intercepts the import.</li>
+<li><strong>API changes across package versions:</strong> A library updated its public API, and a function or class you relied on was renamed or deprecated.</li>
+<li><strong>Stale bytecode:</strong> Leftover <code>.pyc</code> files or an outdated <code>__pycache__</code> directory holding onto old module definitions.</li>
 </ol>
 <h2 id="step-by-step-fix">Step-by-Step Fix</h2>
-<p>Here's my systematic approach to debugging and fixing this <code>ImportError</code>.</p>
-<h3 id="1-verify-spelling-and-case-of-x">1. Verify Spelling and Case of 'X'</h3>
-<p>This is always my first check. Open the <code>Y</code> module's source code and visually confirm that <code>X</code> is spelled correctly and matches its case exactly. Python is case-sensitive (<code>myFunction</code> is different from <code>MyFunction</code>).</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># Assuming you're trying to import 'my_function' from 'my_module.py'</span>
-<span class="c1"># my_module.py:</span>
-<span class="c1"># def my_function():</span>
-<span class="c1">#     pass</span>
-<span class="c1">#</span>
-<span class="c1"># Incorrect import:</span>
-<span class="c1"># from my_module import MyFunction # &lt;-- Raises ImportError</span>
-<span class="c1"># Correct import:</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">my_module</span><span class="w"> </span><span class="kn">import</span> <span class="n">my_function</span>
-</code></pre></div>
-
-<h3 id="2-inspect-the-contents-of-module-y">2. Inspect the Contents of Module 'Y'</h3>
-<p>If spelling isn't the issue, directly inspect what's available in <code>Y</code>. You can do this interactively:</p>
-<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">Y</span> <span class="c1"># Or from Y_parent import Y if Y is a submodule</span>
-<span class="nb">print</span><span class="p">(</span><span class="nb">dir</span><span class="p">(</span><span class="n">Y</span><span class="p">))</span>
-</code></pre></div>
-
-<p>This will print a list of all names (functions, classes, variables) that are accessible directly from <code>Y</code>. Look for <code>X</code> in this list. If <code>X</code> isn't there, then Python is right – it can't find it.</p>
-<p>Alternatively, you can open <code>Y</code>'s source file and read it directly. If <code>Y</code> is a compiled library or built-in, this isn't possible, but <code>dir(Y)</code> will still work.</p>
-<h3 id="3-review-your-package-structure-and-__init__py">3. Review Your Package Structure and <code>__init__.py</code></h3>
-<p>If <code>Y</code> is part of a Python package (a directory containing <code>__init__.py</code>), ensure that <code>X</code> is properly exposed.</p>
-<p><strong>Scenario:</strong> You have a package <code>my_package</code> like this:</p>
-<div class="highlight"><pre><span></span><code>my_package/
-├── __init__.py
-└── submodule.py
-</code></pre></div>
-
-<p>And <code>submodule.py</code> contains <code>def my_function(): pass</code>.</p>
-<p>If you try <code>from my_package import my_function</code>, this will fail unless <code>my_package/__init__.py</code> explicitly exposes <code>my_function</code>.</p>
-<p><strong>Fix:</strong> Add the following to <code>my_package/__init__.py</code>:</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># my_package/__init__.py</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">.submodule</span><span class="w"> </span><span class="kn">import</span> <span class="n">my_function</span>
-</code></pre></div>
-
-<p>Now, <code>from my_package import my_function</code> will work.</p>
-<h3 id="4-correct-relative-imports">4. Correct Relative Imports</h3>
-<p>If you're using <code>from . import X</code> or <code>from ..another_module import X</code>, double-check your dot notation.<br />
-*   <code>.</code> refers to the current package.<br />
-*   <code>..</code> refers to the parent package.<br />
-*   <code>...</code> refers to the grandparent package, and so on.</p>
-<p>Ensure the relative path correctly points to the module where <code>X</code> is defined. This error often appears when refactoring and moving files around without updating relative import paths.</p>
-<h3 id="5-address-circular-imports">5. Address Circular Imports</h3>
-<p>This is trickier. If <code>A</code> imports <code>B</code> and <code>B</code> imports <code>A</code>, Python might try to import <code>X</code> from <code>B</code> before <code>B</code> has fully initialized, leading to <code>X</code> not being defined yet.</p>
-<p><strong>Symptoms:</strong> The error might not always point directly to <code>X</code> but appear deeply nested in the traceback.</p>
-<p><strong>Fixes:</strong><br />
-*   <strong>Refactor:</strong> The best solution is to restructure your code to break the circular dependency. Can <code>X</code> be moved to a third, common module that both <code>A</code> and <code>B</code> can import without creating a cycle?<br />
-*   <strong>Lazy Imports:</strong> In some cases, you can defer an import until it's actually needed, often within a function, to break the immediate cycle, though this can make code harder to reason about.</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># Example of a circular import scenario</span>
-<span class="c1"># A.py</span>
-<span class="c1"># from B import some_func_from_B</span>
-<span class="c1">#</span>
-<span class="c1"># def func_A():</span>
-<span class="c1">#     some_func_from_B()</span>
-<span class="c1">#</span>
-<span class="c1"># B.py</span>
-<span class="c1"># from A import func_A # B tries to import func_A before A finishes defining some_func_from_B</span>
-<span class="c1">#</span>
-<span class="c1"># def some_func_from_B():</span>
-<span class="c1">#     print("B")</span>
-<span class="c1">#     func_A()</span>
-</code></pre></div>
-
-<h3 id="6-check-your-python-environment-and-pythonpath">6. Check Your Python Environment and <code>PYTHONPATH</code></h3>
-<p>Ensure you're running your code with the correct Python interpreter and that your environment variables, especially <code>PYTHONPATH</code>, are set up as expected. If you're using virtual environments, activate the correct one.</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># Verify the active Python interpreter</span>
-which<span class="w"> </span>python
-<span class="c1"># Check installed packages in the current environment</span>
-pip<span class="w"> </span>freeze
-<span class="c1"># Inspect PYTHONPATH (if set)</span>
-<span class="nb">echo</span><span class="w"> </span><span class="nv">$PYTHONPATH</span>
-</code></pre></div>
-
-<p>I've spent hours debugging <code>ImportErrors</code> only to realize I was running against the wrong virtual environment or a system-wide Python that lacked a crucial package.</p>
-<h3 id="7-reinstallupdate-the-module">7. Reinstall/Update the Module</h3>
-<p>If <code>Y</code> is a third-party library, a corrupted installation or a version mismatch can sometimes cause names to be missing. Try reinstalling it:</p>
-<div class="highlight"><pre><span></span><code>pip<span class="w"> </span>uninstall<span class="w"> </span>Y
-pip<span class="w"> </span>install<span class="w"> </span>Y
-</code></pre></div>
-
-<p>If you suspect a version issue, specify the version: <code>pip install Y==1.2.3</code>.</p>
+<p>Follow this diagnostic workflow to resolve the error in your codebase.</p>
+<ol>
+<li>
+<p><strong>Verify the spelling and casing:</strong> <br />
+   Double-check the exact name of <code>X</code> in module <code>Y</code>. Python is strictly case-sensitive. If module <code>Y</code> defines <code>DatabaseConnection</code>, trying to import <code>databaseconnection</code> will trigger this error.</p>
+</li>
+<li>
+<p><strong>Inspect the module contents interactively:</strong><br />
+   Fire up your terminal and run the Python REPL to inspect what is actually inside module <code>Y</code>.<br />
+<code>bash
+   python -c "import Y; print(dir(Y))"</code><br />
+   If <code>X</code> is not in the printed list, your import statement is requesting something that doesn't exist in that version of the module.</p>
+</li>
+<li>
+<p><strong>Check for naming collisions:</strong><br />
+   Look at your current working directory and your <code>sys.path</code>. Do you have a local script, folder, or module named the same as the package you are trying to import? Rename your local file to avoid namespace collisions.</p>
+</li>
+<li>
+<p><strong>Clear Python cache files:</strong><br />
+   Stale compiled bytecode can cause ghost import errors. Run the following command to purge them:<br />
+<code>bash
+   find . -type d -name "__pycache__" -exec rm -r {} +
+   find . -name "*.pyc" -delete</code></p>
+</li>
+<li>
+<p><strong>Examine package versions:</strong><br />
+   If <code>Y</code> is an external dependency, check your <code>requirements.txt</code> or <code>pyproject.toml</code> against the environment. Run <code>pip list</code> to ensure you aren't running an older version of the library that lacks <code>X</code>.</p>
+</li>
+</ol>
 <h2 id="code-examples">Code Examples</h2>
-<h3 id="example-1-simple-typo">Example 1: Simple Typo</h3>
-<p>Let's say <code>my_library.py</code> contains:</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># my_library.py</span>
-<span class="k">def</span><span class="w"> </span><span class="nf">calculate_sum</span><span class="p">(</span><span class="n">a</span><span class="p">,</span> <span class="n">b</span><span class="p">):</span>
-    <span class="k">return</span> <span class="n">a</span> <span class="o">+</span> <span class="n">b</span>
+<p>Here is a look at what causes the failure and how to correct it.</p>
+<p><strong>Incorrect Code:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="c1"># Assuming 'utils.py' only defines 'format_date' and 'parse_date'</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">format_date</span><span class="p">,</span> <span class="n">calculate_tax</span>
+
+<span class="c1"># This raises: ImportError: cannot import name 'calculate_tax' from 'utils'</span>
 </code></pre></div>
 
-<p>And you try to import it like this:</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># main.py</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">my_library</span><span class="w"> </span><span class="kn">import</span> <span class="n">calculateSum</span> <span class="c1"># Incorrect casing</span>
-<span class="c1"># Output: ImportError: cannot import name 'calculateSum' from 'my_library'</span>
-</code></pre></div>
+<p><strong>Corrected Code:</strong></p>
+<div class="highlight"><pre><span></span><code><span class="c1"># Option A: Import only what exists</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">format_date</span><span class="p">,</span> <span class="n">parse_date</span>
 
-<p><strong>Fix:</strong> Correct the casing:</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># main.py</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">my_library</span><span class="w"> </span><span class="kn">import</span> <span class="n">calculate_sum</span> <span class="c1"># Correct</span>
-<span class="n">result</span> <span class="o">=</span> <span class="n">calculate_sum</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">result</span><span class="p">)</span> <span class="c1"># Output: 3</span>
-</code></pre></div>
-
-<h3 id="example-2-missing-name-in-__init__py">Example 2: Missing Name in <code>__init__.py</code></h3>
-<p>Consider this package structure:</p>
-<div class="highlight"><pre><span></span><code>my_app/
-├── __init__.py
-└── api/
-    ├── __init__.py
-    └── endpoints.py
-</code></pre></div>
-
-<p><code>endpoints.py</code> contains:</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># my_app/api/endpoints.py</span>
-<span class="k">class</span><span class="w"> </span><span class="nc">UserEndpoint</span><span class="p">:</span>
-    <span class="k">pass</span>
-</code></pre></div>
-
-<p>If you try to import <code>UserEndpoint</code> directly from <code>my_app.api</code>:</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># main.py</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">my_app.api</span><span class="w"> </span><span class="kn">import</span> <span class="n">UserEndpoint</span>
-<span class="c1"># Output: ImportError: cannot import name 'UserEndpoint' from 'my_app.api'</span>
-</code></pre></div>
-
-<p>This fails because <code>UserEndpoint</code> is defined in <code>endpoints.py</code>, not directly in <code>my_app/api/__init__.py</code>.</p>
-<p><strong>Fix:</strong> Expose <code>UserEndpoint</code> in <code>my_app/api/__init__.py</code>:</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># my_app/api/__init__.py</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">.endpoints</span><span class="w"> </span><span class="kn">import</span> <span class="n">UserEndpoint</span>
-</code></pre></div>
-
-<p>Now, the import will work:</p>
-<div class="highlight"><pre><span></span><code><span class="c1"># main.py</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">my_app.api</span><span class="w"> </span><span class="kn">import</span> <span class="n">UserEndpoint</span> <span class="c1"># Correct</span>
-<span class="n">user_api</span> <span class="o">=</span> <span class="n">UserEndpoint</span><span class="p">()</span>
+<span class="c1"># Option B: Add the missing function to utils.py if it belongs there, </span>
+<span class="c1"># or import it from the correct module where it is defined</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">finance</span><span class="w"> </span><span class="kn">import</span> <span class="n">calculate_tax</span>
 </code></pre></div>
 
 <h2 id="environment-specific-notes">Environment-Specific Notes</h2>
-<p>The <code>ImportError: cannot import name 'X' from 'Y'</code> can manifest differently depending on your deployment environment.</p>
-<h3 id="local-development">Local Development</h3>
-<p>On your local machine, the primary concerns are:<br />
-*   <strong>Virtual Environments:</strong> Always ensure your virtual environment is activated (<code>source .venv/bin/activate</code>). Running <code>pip install</code> outside the active venv is a common cause for missing imports.<br />
-*   <strong><code>PYTHONPATH</code>:</strong> If you're manually managing import paths, confirm that <code>PYTHONPATH</code> correctly includes the root of your project or any custom module directories. Use <code>export PYTHONPATH=$PYTHONPATH:/path/to/my/project_root</code> in your shell, but for complex projects, I prefer editable installs (<code>pip install -e .</code>).<br />
-*   <strong>IDE Configuration:</strong> Modern IDEs like VS Code or PyCharm often manage virtual environments for you. Double-check that your project interpreter is correctly configured within the IDE settings.</p>
-<h3 id="docker">Docker</h3>
-<p>When dealing with Docker, the context of the build and runtime environment is crucial:<br />
-*   <strong><code>COPY</code> Instructions:</strong> Ensure your Python source files are correctly copied into the Docker image at the right location relative to where Python expects to find them. If <code>Y</code> or <code>X</code> is missing, it might be that the files were never copied, or copied to an unexpected path.<br />
-*   <strong><code>WORKDIR</code>:</strong> The <code>WORKDIR</code> in your <code>Dockerfile</code> affects the implicit <code>PYTHONPATH</code>. If your application code is at <code>/app</code> and <code>Y</code> is in <code>/app/src/Y</code>, but your <code>WORKDIR</code> is <code>/app</code>, then <code>from src.Y import X</code> is correct. If <code>WORKDIR</code> is <code>/app/src</code>, then <code>from Y import X</code> would be correct.<br />
-*   <strong>Image Rebuilds:</strong> If you change your Python code, you <em>must</em> rebuild your Docker image. Docker layers can cache old versions of your code, leading to an <code>ImportError</code> if <code>X</code> was added or removed in a code change. Always remember <code>docker build --no-cache .</code> if you're pulling your hair out.<br />
-*   <strong>Entrypoint/Command:</strong> Ensure your Docker <code>ENTRYPOINT</code> or <code>CMD</code> executes your Python application in a way that respects the module structure inside the container.</p>
-<h3 id="cloud-environments-aws-lambda-gcp-cloud-functions">Cloud Environments (AWS Lambda, GCP Cloud Functions)</h3>
-<p>Serverless functions introduce their own set of challenges:<br />
-*   <strong>Deployment Packages:</strong> When deploying code to AWS Lambda, GCP Cloud Functions, Azure Functions, etc., you often create a deployment package (a zip file). Ensure that all necessary modules and packages (<code>Y</code> and any modules that define <code>X</code>) are included in this zip file and placed at the root or within a <code>lib/</code> directory if required by the runtime.<br />
-*   <strong>Layers (AWS Lambda):</strong> If <code>Y</code> is a common dependency, you might use Lambda Layers. Verify that the layer is correctly attached to your function and that <code>Y</code> is packaged within the layer in a way that Python can find it (e.g., <code>python/lib/python3.x/site-packages/Y</code>).<br />
-*   <strong>Dependencies:</strong> Ensure that your <code>requirements.txt</code> (or equivalent) accurately reflects all dependencies. Sometimes, a dependency of <code>Y</code> might be missing, leading to <code>Y</code> failing to load <code>X</code> correctly.<br />
-*   <strong>Pathing:</strong> Cloud runtimes often have specific expectations for where your code resides on the execution path. For example, in Lambda, your main handler file must be at the root of the deployment package. If your file <code>Y.py</code> is inside <code>src/</code> but your handler points directly to <code>Y.handler_function</code>, it won't find <code>Y</code> itself.</p>
+<p>Environment discrepancies are a massive source of import errors. </p>
+<p>In local development, you might have installed the latest version of a dependency globally or in your virtual environment, causing imports to work seamlessly. However, when deploying to Docker or a cloud platform like AWS Lambda or Google Cloud Run, the build process might pull an older version specified in a cached <code>requirements.txt</code> or lock file. </p>
+<p>Always ensure your Docker build context ignores local virtual environments using a strict <code>.dockerignore</code> file, and use deterministic dependency managers like Poetry or pipenv to guarantee that the exact same package versions exist across local, staging, and production environments.</p>
 <h2 id="frequently-asked-questions">Frequently Asked Questions</h2>
-<p><strong>Q: Is <code>ImportError: cannot import name 'X' from 'Y'</code> the same as <code>ModuleNotFoundError: No module named 'Y'</code>?</strong><br />
-<strong>A:</strong> No, they are distinct. <code>ModuleNotFoundError</code> means Python could not find the module <code>Y</code> at all. <code>ImportError: cannot import name 'X' from 'Y'</code> means Python <em>found</em> module <code>Y</code>, but it couldn't find the specific name <code>X</code> <em>inside</em> <code>Y</code>.</p>
-<p><strong>Q: Can a typo in <code>__init__.py</code> cause this error?</strong><br />
-<strong>A:</strong> Yes, absolutely. If <code>__init__.py</code> intends to expose <code>X</code> from a submodule (e.g., <code>from .sub import X</code>) but has a typo in <code>sub</code> or <code>X</code>, or if it tries to import <code>X</code> but <code>X</code> is never defined in the submodule, you will get this <code>ImportError</code>.</p>
-<p><strong>Q: How can I check <code>sys.path</code> to debug import issues?</strong><br />
-<strong>A:</strong> You can print <code>sys.path</code> from within your Python script or an interactive session:</p>
-<div class="highlight"><pre><span></span><code><span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
-<span class="nb">print</span><span class="p">(</span><span class="n">sys</span><span class="o">.</span><span class="n">path</span><span class="p">)</span>
-</code></pre></div>
-
-<p>This list tells Python where to look for modules. The first entry is usually the current directory of the script being run.</p>
-<p><strong>Q: Does casing matter when importing names?</strong><br />
-<strong>A:</strong> Yes, Python is case-sensitive. <code>MyFunction</code> is entirely different from <code>myfunction</code> or <code>my_function</code>. Always ensure the casing of <code>X</code> in your <code>from Y import X</code> statement exactly matches the definition within the <code>Y</code> module.</p>
-<p><strong>Q: What if I'm trying to import a module directly using <code>from package import module</code>?</strong><br />
-<strong>A:</strong> In this case, <code>Y</code> is the package and <code>X</code> is the module. If you get <code>cannot import name 'module' from 'package'</code>, it means the <code>package/__init__.py</code> file does not explicitly expose <code>module</code> in its namespace, or <code>module.py</code> doesn't exist within <code>package/</code>. You might need to add <code>from . import module</code> to <code>package/__init__.py</code> or simply use <code>import package.module</code>.</p>
+<p><strong>Q: Can a circular dependency cause this specific import error?</strong><br />
+A: Yes. If two modules depend on each other, Python may partially execute a module, leaving certain attributes undefined when another module tries to import them. Restructuring your code to remove the circular dependency usually fixes it.</p>
+<p><strong>Q: Why does the import work on my machine, but fail in CI/CD?</strong><br />
+A: This almost always points to a mismatch in dependencies. Your CI/CD pipeline is likely installing a different version of a package where <code>X</code> was either removed, renamed, or not yet introduced. Check your lock files.</p>
+<p><strong>Q: Does upgrading Python itself trigger this error?</strong><br />
+A: Rarely for third-party libraries, but upgrading Python can alter the standard library. If an internal module or standard library function was deprecated and removed in a newer Python release, you will see import failures.</p>
+<p><strong>Q: How can I check where Python is loading a module from?</strong><br />
+A: You can print the module's file attribute directly in your script: <code>import Y; print(Y.__file__)</code>. This will show you the exact file path Python is reading from, helping you catch shadowing issues immediately.</p>
 <h2 id="related-errors">Related Errors</h2>
-<p><em>(none)</em></p>
     </div>
 
     <!-- ── AdSense placement 2 – bottom of article ───────────────────────── -->
@@ -392,7 +276,7 @@ pip<span class="w"> </span>install<span class="w"> </span>Y
     <div class="container">
       <p class="footer-logo">⚡ ErrorFix.dev</p>
       <p>Practical, engineer-written guides for real-world software errors.</p>
-      <p style="margin-top:.5rem">Last updated: <time>January 01, 2027</time>.</p>
+      <p style="margin-top:.5rem">Last updated: <time>January 02, 2027</time>.</p>
       <p class="footer-links" style="margin-top:.75rem">
         <!-- ╔══════════════════════════════════════════════════════════════╗ -->
         <!-- ║  AFFILIATE LINKS – replace the href values below            ║ -->
